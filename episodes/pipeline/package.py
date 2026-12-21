@@ -4,7 +4,8 @@ import re
 
 from . import edit, llm, media
 
-UNNAMED = re.compile(r"^(start|chapter\s*\d*|unnamed.*|)$", re.I)
+# OBS defaults, and names with no letters at all (a part file named by its timestamp)
+UNNAMED = re.compile(r"^(start|chapter\s*\d*|unnamed.*|[\W\d_]*)$", re.I)
 
 
 def final_words(words, timeline):
@@ -57,13 +58,20 @@ def transcript_text(words):
     return "\n".join(lines)
 
 
-def chapters(raw, timeline):
+def chapters(raw, timeline, names=None):
     """OBS chapter markers (Super+F10) mapped onto the final video, following YouTube's rules:
-    first at 00:00, each at least 10 s long, at least 3 in total (otherwise none)."""
+    first at 00:00, each at least 10 s long, at least 3 in total (otherwise none).
+
+    Retake markers (Super+F11) are not chapters. A chapter whose start was cut by a retake
+    starts at the first kept frame after it. names: one per chapter, in order (the script's
+    headings); used only where the presenter gave no name.
+    """
     out = []
-    for c in media.chapters(raw):
+    for i, c in enumerate(edit.real_chapters(media.chapters(raw))):
         t, _ = edit.map_time(timeline, c["start"])
         title = "" if UNNAMED.match(c["title"].strip()) else c["title"].strip()
+        if not title and names and i < len(names):
+            title = names[i] or ""
         if out and t - out[-1]["start"] < 10:
             out[-1]["title"] = out[-1]["title"] or title
             continue
@@ -112,11 +120,12 @@ def metadata(words, chs, backend=None):
     return meta
 
 
-def package(raw, work, timeline, words, backend=None):
+def package(raw, work, timeline, words, backend=None, names=None):
+    # Captions and transcript use only kept words: retaken sentences and sections are gone.
     fw = final_words(words, timeline)
     (work / "captions.srt").write_text(captions(fw))
     (work / "transcript.txt").write_text(transcript_text(fw) + "\n")
-    meta = metadata(fw, chapters(raw, timeline), backend)
+    meta = metadata(fw, chapters(raw, timeline, names), backend)
     (work / "metadata.json").write_text(json.dumps(meta, indent=2))
     (work / "description.txt").write_text(meta["title"] + "\n\n" + meta["description"] + "\n")
     return meta

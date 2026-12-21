@@ -51,6 +51,34 @@ def find_retakes(words):
     return cuts
 
 
+# --- section retakes (Super+F11) ---------------------------------------------------
+
+def real_chapters(chapters):
+    """Chapter markers without the retake markers, sorted, always starting at 0:00.
+
+    If the first marker comes later, an unnamed chapter at 0:00 covers what was said before it.
+    """
+    real = sorted((c for c in chapters or [] if c["title"] != config.RETAKE_CHAPTER),
+                  key=lambda c: c["start"])
+    if not real or real[0]["start"] > 0:
+        real.insert(0, {"start": 0.0, "title": ""})
+    return real
+
+
+def find_section_retakes(chapters):
+    """Each retake marker at r removes [c, r], where c is the start of the current section:
+    the most recent real chapter before r, or 0:00. Several retakes in a row all reach back
+    to the same c, so the last take wins. Returns [(start, end, chapter_title)]."""
+    cuts, c, title = [], 0.0, ""
+    for ch in sorted(chapters or [], key=lambda c: c["start"]):
+        if ch["title"] == config.RETAKE_CHAPTER:
+            if ch["start"] > c:
+                cuts.append((c, ch["start"], title))
+        else:
+            c, title = ch["start"], ch["title"]
+    return cuts
+
+
 # --- interval helpers ----------------------------------------------------------
 
 def _intersect(a, b):
@@ -85,16 +113,22 @@ def _subtract(a, b):
 
 # --- timeline ----------------------------------------------------------------
 
-def build_timeline(total, words, silences, freezes):
+def build_timeline(total, words, silences, freezes, chapters=None):
+    """chapters: OBS chapter markers [{"start", "title"}], including retake markers."""
     pad = config.SPEECH_PAD
     quiet = [(s + pad, e - pad) for s, e in silences if e - s - 2 * pad >= config.SILENCE_MIN]
     idle = [iv for iv in _intersect(quiet, freezes) if iv[1] - iv[0] >= config.FREEZE_MIN]
-    busy = [iv for iv in _subtract(quiet, idle) if iv[1] - iv[0] >= config.SILENCE_MIN]
+    # Short silent motion (a drag, a pan) stays at 1x; only longer stretches are fast-forwarded.
+    busy_min = max(config.SILENCE_MIN, config.BUSY_KEEP_MAX)
+    busy = [iv for iv in _subtract(quiet, idle) if iv[1] - iv[0] >= busy_min]
     retakes = find_retakes(words)
+    section_retakes = find_section_retakes(chapters)
 
-    # Remove: retakes, and the middle of idle stretches (keep a short beat at each end).
+    # Remove: retakes, whole-section retakes, and the middle of idle stretches
+    # (keep a short beat at each end).
     half = config.IDLE_KEEP / 2
-    removed = [(s, e) for s, e, _ in retakes] + [(s + half, e - half) for s, e in idle]
+    removed = ([(s, e) for s, e, _ in retakes] + [(s, e) for s, e, _ in section_retakes]
+               + [(s + half, e - half) for s, e in idle])
 
     segments = []
     for s, e in _subtract([(0.0, total)], removed):
@@ -112,8 +146,12 @@ def build_timeline(total, words, silences, freezes):
                 if (g["end"] - g["start"]) / g["speed"] >= min_len]
     for g in segments:
         g["start"], g["end"] = round(g["start"], 3), round(g["end"], 3)
-    return {"source_duration": total, "segments": segments,
-            "retakes": [{"start": s, "end": e, "text": t} for s, e, t in retakes]}
+    timeline = {"source_duration": total, "segments": segments,
+                "retakes": [{"start": s, "end": e, "text": t} for s, e, t in retakes]}
+    if section_retakes:     # only when there are any, so older timelines stay byte-identical
+        timeline["section_retakes"] = [{"start": round(s, 3), "end": round(e, 3), "chapter": t}
+                                       for s, e, t in section_retakes]
+    return timeline
 
 
 def out_duration(timeline):
@@ -140,20 +178,26 @@ def fmt(t):
     return f"{m:02d}:{s:02d}"
 
 
-def report(timeline):
-    """Human-readable summary, so the edit can be checked before rendering."""
+def report(timeline, extra=""):
+    """Human-readable summary, so the edit can be checked before rendering.
+    extra: more text to append (the script coverage block)."""
     total = timeline["source_duration"]
     lines = [f"Raw:   {fmt(total)}", f"Final: {fmt(out_duration(timeline))}", ""]
-    lines.append(f"Retakes removed ({len(timeline['retakes'])}):")
+    sections = timeline.get("section_retakes", [])
+    lines.append(f"Section retakes removed ({len(sections)}):")
+    for r in sections:
+        lines.append(f"  {fmt(r['start'])}-{fmt(r['end'])}  section \"{r['chapter'] or '(unnamed)'}\"")
+    lines.append(f"\nRetakes removed ({len(timeline['retakes'])}):")
     for r in timeline["retakes"]:
         lines.append(f"  {fmt(r['start'])}-{fmt(r['end'])}  \"{r['text']}\"")
     fast = [g for g in timeline["segments"] if g["speed"] > 1]
     lines.append(f"\nFast-forwarded ({len(fast)}):")
     for g in fast:
         lines.append(f"  {fmt(g['start'])}-{fmt(g['end'])}  x{g['speed']}")
-    return "\n".join(lines) + "\n"
+    text = "\n".join(lines) + "\n"
+    return text + ("\n" + extra if extra else "")
 
 
-def save(timeline, work):
+def save(timeline, work, extra=""):
     (work / "timeline.json").write_text(json.dumps(timeline, indent=1))
-    (work / "edit-report.txt").write_text(report(timeline))
+    (work / "edit-report.txt").write_text(report(timeline, extra))
