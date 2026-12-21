@@ -97,3 +97,15 @@ So we now have a deterministic machine sitting under a probabilistic one. How do
 In the next episode, we'll look at *why* an LLM is probabilistic in the first place.
 
 See you there. Allah Hafez.
+
+---
+
+## Scenes
+
+Visuals live in [`episode-01-scenes.excalidraw`](episode-01-scenes.excalidraw). Open it at excalidraw.com (menu → Open) or in the VS Code Excalidraw extension. There is one frame per beat, laid out left to right:
+
+1. Deterministic · 2. Random · 3. Coin flip · 4. Bag: equal chances · 5. Bag: one more red · 6. A thousand red · 7. We eat ___ · 8. Two ideas · 9. Yesterday vs today
+
+In frame 4, the spare red ball sits outside the bag. Drag it in live when you say "let's put one more red ball in the bag".
+
+Coin images: US Mint, public domain, via Wikimedia Commons. Heads is [2006 Quarter Proof](https://commons.wikimedia.org/wiki/File:2006_Quarter_Proof.png) and tails is the [2006 Nevada quarter reverse](https://commons.wikimedia.org/wiki/File:Nevada_quarter,_reverse_side,_2006.jpg).
