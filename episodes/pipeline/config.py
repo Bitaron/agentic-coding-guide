@@ -44,3 +44,17 @@ OUT_W, OUT_H, FPS = 1920, 1080, 30   # 1080p gets YouTube's higher-bitrate strea
 VIDEO_BITRATE = "6M"
 LOUDNESS = -14                        # LUFS, YouTube's reference level
 TRUE_PEAK = -1.5
+
+# Voice chain, applied before loudness: EQ, then compression and a limiter. Tuned on episode 1 (laptop's built-in mic + RNNoise):
+# its speech spectrum had a boxy peak near 370 Hz (+8 dB) and a nasal one near 1.75 kHz (+5 dB),
+# and almost nothing above 4 kHz, where consonants like the "t" in "can't" live.
+# Compressing and limiting the peaks lets loudnorm reach LOUDNESS with plain gain (its "linear"
+# mode); with EQ alone the peaks forced its dynamic mode, which landed 1 LU short.
+# Re-tune (or set to "") for a different mic.
+VOICE_CHAIN = ("highpass=f=80,"
+               "equalizer=f=370:t=q:w=3:g=-7,"     # boxy
+               "equalizer=f=1750:t=q:w=3:g=-5,"    # nasal
+               "equalizer=f=4200:t=q:w=1:g=4,"     # presence: consonants
+               "highshelf=f=6000:g=3,"
+               "acompressor=threshold=0.1:ratio=3:attack=5:release=100,"   # 3:1 above -20 dB
+               "volume=10dB,alimiter=limit=0.45:attack=2:release=50:level=false")

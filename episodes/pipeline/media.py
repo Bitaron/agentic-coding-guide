@@ -55,9 +55,10 @@ def freezes(src, min_len):
     return list(zip(starts, ends))
 
 
-def measure_loudness(src, target, true_peak):
-    """First pass of two-pass loudnorm. Returns the measured values for the second pass."""
+def measure_loudness(src, target, true_peak, pre=""):
+    """First pass of two-pass loudnorm. Returns the measured values for the second pass.
+    pre: filters the second pass runs before loudnorm (the voice chain), so they are measured too."""
     log = run(["ffmpeg", "-hide_banner", "-nostats", "-i", src, "-vn",
-               "-af", f"loudnorm=I={target}:TP={true_peak}:LRA=11:print_format=json",
+               "-af", f"{pre + ',' if pre else ''}loudnorm=I={target}:TP={true_peak}:LRA=11:print_format=json",
                "-f", "null", "-"])
     return json.loads(log[log.rindex("{"):log.rindex("}") + 1])

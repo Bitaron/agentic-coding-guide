@@ -24,7 +24,7 @@ def build_filter(timeline, loud):
     lines.append(f"[vc]fps={config.FPS},scale={config.OUT_W}:{config.OUT_H}:flags=lanczos,"
                  f"format=yuv420p[vout]")
     lines.append(
-        f"[ac]loudnorm=I={config.LOUDNESS}:TP={config.TRUE_PEAK}:LRA=11"
+        f"[ac]{config.VOICE_CHAIN + ',' if config.VOICE_CHAIN else ''}loudnorm=I={config.LOUDNESS}:TP={config.TRUE_PEAK}:LRA=11"
         f":measured_I={loud['input_i']}:measured_TP={loud['input_tp']}"
         f":measured_LRA={loud['input_lra']}:measured_thresh={loud['input_thresh']}"
         f":offset={loud['target_offset']}:linear=true,aresample=48000[aout]")
@@ -33,10 +33,11 @@ def build_filter(timeline, loud):
 
 def render(raw, work, timeline):
     loud_file = work / "loudness.json"
-    if not loud_file.exists():
-        loud_file.write_text(json.dumps(
-            media.measure_loudness(raw, config.LOUDNESS, config.TRUE_PEAK)))
-    loud = json.loads(loud_file.read_text())
+    loud = json.loads(loud_file.read_text()) if loud_file.exists() else None
+    if not loud or loud.get("voice_chain", "") != config.VOICE_CHAIN:   # chain changed: measure again
+        loud = media.measure_loudness(raw, config.LOUDNESS, config.TRUE_PEAK, config.VOICE_CHAIN)
+        loud["voice_chain"] = config.VOICE_CHAIN
+        loud_file.write_text(json.dumps(loud))
 
     graph = work / "filter.txt"
     graph.write_text(build_filter(timeline, loud))
